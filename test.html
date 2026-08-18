@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mielo's Chore Chart</title>
+
+<!-- ============================================================ -->
+<!-- Firebase (paste your config below where marked)               -->
+<!-- ============================================================ -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+<style>
+  * { box-sizing: border-box; margin:0; padding:0; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background:#fff; color:#333; padding: 20px 14px 50px; }
+  .wrap { max-width: 480px; margin: 0 auto; }
+  .header { text-align:center; margin-bottom:20px; }
+  .eyebrow { font-size:12px; font-weight:700; letter-spacing:0.15em; text-transform:uppercase; color:#999; margin-bottom:4px; }
+  h1 { font-size:32px; font-weight:900; color:#1A1A1A; letter-spacing:-0.02em; }
+  .badge { display:inline-block; margin-top:8px; background:#1A1A1A; color:#fff; font-size:11px; font-weight:700; padding:5px 14px; border-radius:20px; }
+  .tabs { display:flex; gap:6px; background:#F2F2F2; border-radius:12px; padding:4px; margin-bottom:18px; }
+  .tab-btn { flex:1; padding:10px 0; border-radius:8px; border:none; cursor:pointer; font-weight:700; font-size:13px; background:transparent; color:#777; transition: all .15s; }
+  .tab-btn.active { background:#1A1A1A; color:#fff; }
+  .day-card { background:#fff; border:2px solid #E8E8E8; border-radius:14px; overflow:hidden; margin-bottom:12px; }
+  .day-card.today { border-color:#1A1A1A; }
+  .day-header { color:#fff; padding:10px 16px; display:flex; justify-content:space-between; align-items:center; }
+  .day-header .name { font-weight:800; font-size:14px; }
+  .day-header .role { font-size:11px; font-weight:600; opacity:0.85; }
+  .task-list { padding: 6px 4px; }
+  .task-row { display:flex; align-items:center; gap:10px; padding:10px 12px; cursor:pointer; border-radius:8px; }
+  .task-row .icon { font-size:13px; width:14px; text-align:center; }
+  .task-label { font-size:13.5px; color:#333; }
+  .task-label.done { color:#bbb; text-decoration: line-through; }
+  .free-day { text-align:center; color:#ccc; font-size:13px; font-style:italic; padding:12px 0; }
+  .circle { width:26px; height:26px; border-radius:50%; border:2.5px solid #ccc; background:transparent; flex-shrink:0; display:flex; align-items:center; justify-content:center; cursor:pointer; transition: all .15s; }
+  .circle.done { background:#1A1A1A; border-color:#1A1A1A; }
+  .circle svg { display:none; }
+  .circle.done svg { display:block; }
+  .footer-note { text-align:center; margin-top:24px; font-size:11px; color:#ccc; }
+  .loading { display:flex; align-items:center; justify-content:center; height:100vh; color:#aaa; }
+</style>
+</head>
+<body>
+
+<div class="loading" id="loading">Loading Mielo's chart...</div>
+<div class="wrap" id="app" style="display:none">
+
+  <div class="header">
+    <div class="eyebrow">Mielo's</div>
+    <h1>Chore Chart</h1>
+    <div class="badge">$15 every 2 weeks</div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" id="tabChoresBtn" onclick="setTab('chores')">Chore Chart</button>
+    <button class="tab-btn" id="tabDailyBtn" onclick="setTab('daily')">Daily Tasks</button>
+  </div>
+
+  <div id="choresView"></div>
+  <div id="dailyView" style="display:none"></div>
+
+  <div class="footer-note">Tap a circle to check it off — saves automatically</div>
+</div>
+
+<script>
+/* ============================================================
+   PASTE YOUR FIREBASE CONFIG HERE (replace the object below)
+   ============================================================ */
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_PROJECT.firebaseapp.com",
+  projectId: "YOUR_PROJECT_ID",
+  storageBucket: "YOUR_PROJECT.appspot.com",
+  messagingSenderId: "YOUR_SENDER_ID",
+  appId: "YOUR_APP_ID"
+};
+/* ============================================================ */
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDxTRW6htpFVwzLNuurviKTKIiQL0VKa_0", 
+  authDomain: "chore-chart-f54a8.firebaseapp.com",
+  projectId: "chore-chart-f54a8",
+  storageBucket: "chore-chart-f54a8.firebasestorage.app",
+  messagingSenderId: "1094190327713",
+  appId: "1:1094190327713:web:c65420b3a0d4e5cfe54de0"
+};
+const db = firebase.firestore();
+
+const KID = "mielo";
+const DAYS = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+const DAY_SHADE = {
+  Monday:"#1A1A1A", Tuesday:"#444444", Wednesday:"#AAAAAA",
+  Thursday:"#777777", Friday:"#666666", Saturday:"#1A1A1A", Sunday:"#1A1A1A"
+};
+const WASHER_TASKS = ["Wash all dishes in the sink","Wipe down the counters","Sweep the kitchen floor"];
+const HELPER_TASKS = ["Put all dishes away","Sweep the hallway","Wipe down the table"];
+const DAILY_TASKS = [
+  {id:"teeth", label:"Brush teeth (2x)", icon:"◇"},
+  {id:"water", label:"Drink water", icon:"◆"},
+  {id:"fruit", label:"Eat fruit", icon:"●"},
+  {id:"face", label:"Wash your face", icon:"◎"},
+  {id:"hair", label:"Do your hair", icon:"❀"},
+  {id:"reading", label:"Reading time", icon:"❦"},
+  {id:"sink", label:"Clean bathroom sink after each use", icon:"◈"}
+];
+
+function getDayTasks(day) {
+  const weekdays = ["Monday","Tuesday","Wednesday","Thursday","Friday"];
+  if (!weekdays.includes(day)) return {tasks:[], role:null};
+  const dayNum = weekdays.indexOf(day);
+  const natsumeWashes = dayNum % 2 === 0; // Monday: Natsume washes, Mielo helps
+  const isWasher = !natsumeWashes; // Mielo washes on odd day index
+  let tasks = isWasher ? [...WASHER_TASKS] : [...HELPER_TASKS];
+  if (day === "Wednesday") tasks.push("Take out trash (bathroom & bedroom)");
+  if (day === "Thursday") tasks.push("Closet organization");
+  return {tasks, role: isWasher ? "Washer" : "Helper"};
+}
+
+function getWeekKey() {
+  const d = new Date();
+  const jan1 = new Date(d.getFullYear(), 0, 1);
+  const wk = Math.ceil(((d - jan1) / 86400000 + jan1.getDay() + 1) / 7);
+  return `${d.getFullYear()}-W${wk}`;
+}
+
+const weekKey = getWeekKey();
+const docRef = db.collection("chorechart").doc(`${KID}_${weekKey}`);
+
+let choresDone = {};
+let dailyDone = {};
+let currentTab = "chores";
+
+const todayIdx = new Date().getDay();
+const selectedDay = DAYS[todayIdx === 0 ? 6 : todayIdx - 1];
+
+function circleHtml(done, color) {
+  return `<div class="circle ${done?'done':''}" style="border-color:${done?color:'#ccc'}; background:${done?color:'transparent'}">
+    <svg width="13" height="13" viewBox="0 0 12 12" fill="none">
+      <path d="M2.5 6L5 8.5L9.5 3.5" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  </div>`;
+}
+
+function renderChores() {
+  let html = "";
+  DAYS.forEach(day => {
+    const {tasks, role} = getDayTasks(day);
+    const isToday = day === selectedDay;
+    html += `<div class="day-card ${isToday?'today':''}">
+      <div class="day-header" style="background:${DAY_SHADE[day]}">
+        <span class="name">${day}</span>
+        ${role ? `<span class="role">${role}</span>` : ''}
+      </div>
+      <div class="task-list">`;
+    if (tasks.length === 0) {
+      html += `<div class="free-day">Free day!</div>`;
+    } else {
+      tasks.forEach((task, i) => {
+        const key = `chore__${day}__${i}`;
+        const done = !!choresDone[key];
+        html += `<div class="task-row" onclick="toggleChore('${day}', ${i})">
+          ${circleHtml(done, '#1A1A1A')}
+          <span class="task-label ${done?'done':''}">${task}</span>
+        </div>`;
+      });
+    }
+    html += `</div></div>`;
+  });
+  document.getElementById("choresView").innerHTML = html;
+}
+
+function renderDaily() {
+  let html = "";
+  DAYS.forEach(day => {
+    const doneCount = DAILY_TASKS.filter(t => dailyDone[`daily__${day}__${t.id}`]).length;
+    html += `<div class="day-card">
+      <div class="day-header" style="background:${DAY_SHADE[day]}">
+        <span class="name">${day}</span>
+        <span class="role">${doneCount}/${DAILY_TASKS.length}</span>
+      </div>
+      <div class="task-list">`;
+    DAILY_TASKS.forEach(task => {
+      const key = `daily__${day}__${task.id}`;
+      const done = !!dailyDone[key];
+      html += `<div class="task-row" onclick="toggleDaily('${day}', '${task.id}')">
+        ${circleHtml(done, '#1A1A1A')}
+        <span class="icon">${task.icon}</span>
+        <span class="task-label ${done?'done':''}">${task.label}</span>
+      </div>`;
+    });
+    html += `</div></div>`;
+  });
+  document.getElementById("dailyView").innerHTML = html;
+}
+
+function setTab(tab) {
+  currentTab = tab;
+  document.getElementById("tabChoresBtn").classList.toggle("active", tab === "chores");
+  document.getElementById("tabDailyBtn").classList.toggle("active", tab === "daily");
+  document.getElementById("choresView").style.display = tab === "chores" ? "block" : "none";
+  document.getElementById("dailyView").style.display = tab === "daily" ? "block" : "none";
+}
+
+async function toggleChore(day, idx) {
+  const key = `chore__${day}__${idx}`;
+  choresDone[key] = !choresDone[key];
+  renderChores();
+  await docRef.set({ [key]: choresDone[key] }, { merge: true });
+}
+
+async function toggleDaily(day, taskId) {
+  const key = `daily__${day}__${taskId}`;
+  dailyDone[key] = !dailyDone[key];
+  renderDaily();
+  await docRef.set({ [key]: dailyDone[key] }, { merge: true });
+}
+
+// Live sync: listen for changes from any device
+docRef.onSnapshot(snap => {
+  const data = snap.data() || {};
+  choresDone = {};
+  dailyDone = {};
+  Object.keys(data).forEach(k => {
+    if (k.startsWith("chore__")) choresDone[k] = data[k];
+    if (k.startsWith("daily__")) dailyDone[k] = data[k];
+  });
+  renderChores();
+  renderDaily();
+  document.getElementById("loading").style.display = "none";
+  document.getElementById("app").style.display = "block";
+});
+</script>
+
+</body>
+</html>
